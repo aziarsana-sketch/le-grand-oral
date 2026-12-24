@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le Grand Oral</title>
+<meta name="claude:search" content="Le Grand Oral, quiz oral en solo ou jusqu'à huit joueurs. On s'inscrit, on répond à voix haute, on compte les points et un score final s'affiche.">
+<style>
+:root{--bg:#f6f1e7;--card:#fffdf8;--ink:#1f2340;--soft:#666a82;--line:#ddd5c4;--acc:#4b3fbf;--accink:#fff;--ok:#1d7a4f;--no:#b23a48}
+@media (prefers-color-scheme:dark){:root{--bg:#15172a;--card:#1f2239;--ink:#f1eee6;--soft:#a9abc2;--line:#363a58;--acc:#9d92ff;--accink:#15172a;--ok:#5fce98;--no:#ff8c99}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:720px;margin:0 auto;padding:20px 16px 48px}
+h1{font-family:Georgia,serif;font-size:2.2rem;margin:.2em 0 0}
+h2{font-size:1rem;margin:0 0 10px}
+p.sub{color:var(--soft);margin:.2em 0 1.2em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 16px}
+button.main{background:var(--acc);border-color:var(--acc);color:var(--accink);font-weight:600}
+button.wide{width:100%;padding:14px}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input[type=text],select{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--accink)}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>button{flex:1}
+.scores{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.score{flex:1;min-width:110px;border:2px solid var(--line);border-radius:12px;padding:6px 10px;background:var(--card);overflow-wrap:anywhere}
+.score.on{border-color:var(--acc)}
+.score b{display:block;font-size:1.5rem;font-variant-numeric:tabular-nums}
+.tag{color:var(--soft);font-size:.9rem}
+.q{font-family:Georgia,serif;font-size:1.6rem;line-height:1.35;margin:12px 0 18px}
+.a{border-top:1px dashed var(--line);padding-top:14px;margin-bottom:14px}
+.a strong{font-size:1.4rem;display:block}
+.timer{font-size:2rem;font-weight:700;font-variant-numeric:tabular-nums}
+.ok{border-color:var(--ok);color:var(--ok);font-weight:600}
+.no{border-color:var(--no);color:var(--no);font-weight:600}
+.player{display:flex;gap:8px;margin-bottom:8px}
+.pick{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
+.pick .tag{display:block}
+.pick[aria-pressed=true]{border:2px solid var(--acc)}
+.big{font-size:2.2rem;font-weight:700}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const THEMES=["Histoire","Géographie","Sciences","Arts et lettres","Sport","Cinéma et musique"];
+const LEVELS=["Facile","Moyen","Difficile"];
+/* Une ligne par question : question|réponse|précision. 8 par niveau et par thème. */
+const DATA=[
+[ // Histoire
+`En quelle année a commencé la Révolution française ?|1789|La Bastille est prise le 14 juillet.
+Qui fut le premier président des États-Unis ?|George Washington|
+En quelle année s'est terminée la Seconde Guerre mondiale ?|1945|
+Quel peuple a construit les pyramides de Gizeh ?|Les Égyptiens|
+Qui a atteint l'Amérique en 1492 en naviguant pour l'Espagne ?|Christophe Colomb|
+Quel mur, tombé en 1989, divisait une capitale allemande ?|Le mur de Berlin|
+Quel empereur français a été exilé à Sainte-Hélène ?|Napoléon Ier|
+En quelle année l'Algérie est-elle devenue indépendante ?|1962|`,
+`Quelle reine d'Égypte fut l'alliée de Jules César puis de Marc Antoine ?|Cléopâtre|
+En quelle année Constantinople est-elle tombée aux mains des Ottomans ?|1453|
+Qui fut le premier président noir d'Afrique du Sud ?|Nelson Mandela|Élu en 1994.
+Quelle guerre a opposé la France et l'Angleterre de 1337 à 1453 ?|La guerre de Cent Ans|
+Quel général carthaginois a traversé les Alpes avec des éléphants ?|Hannibal|
+En quelle année a eu lieu la révolution russe qui a porté les bolcheviks au pouvoir ?|1917|
+Quel roi de France était surnommé le Roi-Soleil ?|Louis XIV|
+Quelle civilisation a bâti le Machu Picchu ?|Les Incas|`,
+`Quel traité de 1919 a mis fin à la guerre entre l'Allemagne et les Alliés ?|Le traité de Versailles|
+Qui a fondé l'Empire mongol ?|Gengis Khan|
+Quel émir a mené la résistance à la conquête française de l'Algérie à partir de 1832 ?|L'émir Abdelkader|
+Comment s'appelait le royaume antique de Massinissa ?|La Numidie|
+En quelle année l'Empire romain d'Occident est-il tombé ?|476|
+Qui a été la première femme à diriger un gouvernement au Royaume-Uni ?|Margaret Thatcher|
+Quelle bataille de 1815 a été la dernière de Napoléon ?|Waterloo|
+Quel voyageur né à Tanger au XIVe siècle a parcouru une grande partie du monde connu ?|Ibn Battûta|`],
+[ // Géographie
+`Quelle est la capitale de l'Italie ?|Rome|
+Quel est le plus grand océan du monde ?|L'océan Pacifique|
+Sur quel continent se trouve le Brésil ?|En Amérique du Sud|
+Quelle est la capitale de l'Espagne ?|Madrid|
+Quel est le plus grand pays d'Afrique par sa superficie ?|L'Algérie|Environ 2,38 millions de km².
+Quel fleuve traverse Paris ?|La Seine|
+Dans quel pays se trouve la ville de Marrakech ?|Au Maroc|
+Quelle est la plus haute montagne du monde au-dessus du niveau de la mer ?|L'Everest|`,
+`Quelle est la capitale du Canada ?|Ottawa|Ce n'est ni Toronto ni Montréal.
+Quelle est la capitale de l'Australie ?|Canberra|
+Quel détroit sépare l'Espagne du Maroc ?|Le détroit de Gibraltar|
+Dans quel pays se trouve la cité antique de Pétra ?|En Jordanie|
+Quel est le plus petit État du monde ?|Le Vatican|
+Quelle chaîne de montagnes sépare la France de l'Espagne ?|Les Pyrénées|
+Quelle est la capitale de la Turquie ?|Ankara|
+Quel fleuve traverse Le Caire ?|Le Nil|`,
+`Quelle est la capitale de la Mongolie ?|Oulan-Bator|
+Quel est le lac le plus profond du monde ?|Le lac Baïkal|En Sibérie, plus de 1 600 m.
+Quelle est la capitale de la Nouvelle-Zélande ?|Wellington|
+Quel pays compte le plus de fuseaux horaires, territoires d'outre-mer compris ?|La France|
+Dans quel pays se trouve le mont Kilimandjaro ?|En Tanzanie|
+Quelle est la capitale du Kazakhstan ?|Astana|
+Quel pays d'Afrique portait autrefois le nom d'Abyssinie ?|L'Éthiopie|
+Quel est le point culminant de l'Algérie ?|Le mont Tahat|Dans le Hoggar.`],
+[ // Sciences
+`Quelle est la formule chimique de l'eau ?|H2O|
+Quelle planète est surnommée la planète rouge ?|Mars|
+Quel organe pompe le sang dans le corps ?|Le cœur|
+Combien de pattes a une araignée ?|Huit|
+Quel gaz les plantes absorbent-elles pour la photosynthèse ?|Le dioxyde de carbone (CO2)|
+Autour de quel astre tourne la Terre ?|Le Soleil|
+À quelle température l'eau bout-elle au niveau de la mer ?|100 °C|
+Quel est le plus grand animal vivant ?|La baleine bleue|`,
+`Quel est le symbole chimique de l'or ?|Au|
+Quelle est la plus grande planète du système solaire ?|Jupiter|
+Qui a formulé la théorie de la relativité ?|Albert Einstein|
+Combien d'os compte environ le squelette d'un adulte ?|206|Accepter de 200 à 210.
+Quel est le gaz le plus abondant dans l'air ?|L'azote|Environ 78 %.
+Qui a mis au point le premier vaccin contre la rage appliqué à l'homme ?|Louis Pasteur|
+Quel est le plus grand organe du corps humain ?|La peau|
+Quel métal est liquide à température ambiante ?|Le mercure|`,
+`Quel est le symbole chimique du potassium ?|K|
+Quelle scientifique a reçu deux prix Nobel, en physique puis en chimie ?|Marie Curie|
+Comment appelle-t-on le passage direct de l'état solide à l'état gazeux ?|La sublimation|
+Quel est le nombre atomique du carbone ?|6|
+Quelle partie de la cellule est surnommée sa « centrale énergétique » ?|La mitochondrie|
+Quel savant du IXe siècle a donné son nom au mot « algorithme » ?|Al-Khwârizmî|
+Quelle est la planète la plus chaude du système solaire ?|Vénus|À cause de son effet de serre.
+En quelle unité mesure-t-on la résistance électrique ?|L'ohm|`],
+[ // Arts et lettres
+`Qui a peint La Joconde ?|Léonard de Vinci|
+Qui a écrit Les Misérables ?|Victor Hugo|
+Dans quel musée parisien peut-on voir La Joconde ?|Au Louvre|
+Qui a écrit Roméo et Juliette ?|William Shakespeare|
+Quel petit personnage de Saint-Exupéry vient de l'astéroïde B 612 ?|Le Petit Prince|
+Qui a écrit les Fables où l'on trouve « Le Corbeau et le Renard » en français ?|Jean de La Fontaine|
+Combien de couleurs primaires y a-t-il en peinture ?|Trois|
+Dans quel recueil de contes trouve-t-on Shéhérazade ?|Les Mille et Une Nuits|`,
+`Qui a peint La Nuit étoilée ?|Vincent van Gogh|
+Qui a écrit L'Étranger ?|Albert Camus|
+Quel peintre espagnol a réalisé Guernica ?|Pablo Picasso|
+Qui a écrit Le Comte de Monte-Cristo ?|Alexandre Dumas|
+Qui a sculpté Le Penseur ?|Auguste Rodin|
+Quel chevalier de Cervantès combat des moulins à vent ?|Don Quichotte|
+Qui a écrit 1984 ?|George Orwell|
+Quelle romancière algérienne, élue à l'Académie française, a écrit L'Amour, la fantasia ?|Assia Djebar|`,
+`Quel écrivain algérien a écrit Nedjma ?|Kateb Yacine|
+Qui a peint La Jeune Fille à la perle ?|Johannes Vermeer|
+Qui a écrit Crime et Châtiment ?|Fiodor Dostoïevski|
+Quel écrivain égyptien a reçu le prix Nobel de littérature en 1988 ?|Naguib Mahfouz|
+Quel architecte catalan a conçu la Sagrada Família ?|Antoni Gaudí|
+Qui a écrit À la recherche du temps perdu ?|Marcel Proust|
+Quel peintre a réalisé La Persistance de la mémoire, avec ses montres molles ?|Salvador Dalí|
+Qui a écrit Le Fils du pauvre ?|Mouloud Feraoun|`],
+[ // Sport
+`Combien de joueurs une équipe de football aligne-t-elle sur le terrain ?|Onze|Gardien compris.
+Dans quel sport utilise-t-on une raquette et un volant ?|Le badminton|
+Tous les combien d'années ont lieu les Jeux olympiques d'été ?|Tous les quatre ans|
+Combien d'anneaux figurent sur le drapeau olympique ?|Cinq|
+Dans quel sport marque-t-on des paniers ?|Le basket-ball|
+Quelle course cycliste se termine traditionnellement à Paris ?|Le Tour de France|L'édition 2024 a fini à Nice.
+Dans quel sport s'est illustré Mohamed Ali ?|La boxe|
+Combien de temps dure un match de football, hors arrêts de jeu et prolongations ?|90 minutes|`,
+`Quel pays a remporté la Coupe du monde de football 2022 ?|L'Argentine|
+Quelle est la distance d'un marathon ?|42,195 km|Accepter 42 km.
+Quel sprinteur jamaïcain détient le record du monde du 100 mètres ?|Usain Bolt|9 s 58 en 2009.
+Sur quelle surface se joue le tournoi de Roland-Garros ?|La terre battue|
+Combien de joueurs compte une équipe de volley-ball sur le terrain ?|Six|
+Quelle athlète algérienne a été championne olympique du 1500 m en 1992 ?|Hassiba Boulmerka|
+Quel pays a organisé la Coupe du monde de football 1998 ?|La France|Elle l'a aussi gagnée.
+Dans quel sport dit-on « échec et mat » ?|Les échecs|`,
+`En quelle année s'est tenue la première Coupe du monde de football ?|1930|En Uruguay.
+Qui a marqué le but de l'Algérie en finale de la Coupe d'Afrique 2019 ?|Baghdad Bounedjah|
+Dans quelle ville ont eu lieu les premiers Jeux olympiques modernes, en 1896 ?|Athènes|
+Combien de joueurs compte une équipe de rugby à XV sur le terrain ?|Quinze|
+Quelle Algérienne a été championne olympique du 1500 m en 2000 à Sydney ?|Nouria Mérah-Benida|
+Quels sont les quatre tournois du Grand Chelem au tennis ?|Open d'Australie, Roland-Garros, Wimbledon, US Open|
+En quelle année l'Algérie a-t-elle battu l'Allemagne de l'Ouest en Coupe du monde ?|1982|Victoire 2 à 1.
+Combien de points vaut un essai au rugby à XV ?|Cinq|`],
+[ // Cinéma et musique
+`Comment s'appelle le lionceau héros du Roi Lion ?|Simba|
+Combien de cordes a une guitare classique ?|Six|
+Quel chanteur était surnommé le roi de la pop ?|Michael Jackson|
+Dans quel film un paquebot heurte-t-il un iceberg, avec Jack et Rose à bord ?|Titanic|
+Quel est le nom du jeune sorcier à la cicatrice en forme d'éclair ?|Harry Potter|
+Quel instrument possède des touches noires et blanches ?|Le piano|
+Quel genre musical algérien est associé à Khaled et Cheb Mami ?|Le raï|
+Dans Toy Story, comment s'appelle le cow-boy ?|Woody|`,
+`Qui a composé la Neuvième Symphonie avec l'Hymne à la joie ?|Ludwig van Beethoven|
+Quel groupe britannique comptait John, Paul, George et Ringo ?|Les Beatles|
+Qui a réalisé les films Jurassic Park et E.T. ?|Steven Spielberg|
+Quelle chanteuse française a interprété « La Vie en rose » ?|Édith Piaf|
+Dans quelle ville française se tient un célèbre festival de cinéma en mai ?|Cannes|
+Qui a composé La Flûte enchantée ?|Wolfgang Amadeus Mozart|
+Quelle chanteuse égyptienne était surnommée « l'Astre de l'Orient » ?|Oum Kalthoum|
+Qui chante « Aïcha », écrite par Jean-Jacques Goldman ?|Khaled|`,
+`Quel film algérien a remporté la Palme d'or en 1975 ?|Chronique des années de braise|De Mohammed Lakhdar-Hamina.
+Qui a réalisé La Bataille d'Alger ?|Gillo Pontecorvo|
+Qui a composé Les Quatre Saisons ?|Antonio Vivaldi|
+Quel réalisateur japonais a signé Les Sept Samouraïs ?|Akira Kurosawa|
+Quel chanteur kabyle a rendu célèbre « A Vava Inouva » ?|Idir|
+Qui a composé la musique du film Le Bon, la Brute et le Truand ?|Ennio Morricone|
+Qui a réalisé Psychose ?|Alfred Hitchcock|
+Combien de lignes compte une portée musicale ?|Cinq|`]
+];
+
+const Q=[];
+DATA.forEach((levels,t)=>levels.forEach((block,l)=>block.split("\n").forEach(line=>{
+  const [q,a,n]=line.split("|");
+  Q.push({id:t+"-"+l+"-"+Q.length,t,l,q,a,n:n||""});
+})));
+
+const KEY="grand-oral-v1", MAX=8;
+/* profiles : joueurs inscrits, gardés d'une partie à l'autre. sel : ceux qui jouent. */
+const fresh=()=>({screen:"setup",profiles:[],sel:[],next:1,draft:"",msg:"",del:0,themes:[0,1,2,3,4,5],level:-1,per:10,secs:30,used:[]});
+let S=fresh(), tick=null, left=0;
+const app=document.getElementById("app");
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const pool=()=>Q.filter(x=>S.themes.includes(x.t)&&(S.level<0||x.l===S.level));
+const stop=()=>{clearInterval(tick);tick=null};
+const pl=(n,w)=>n+" "+w+(n>1?"s":"");
+const pct=(a,b)=>b?Math.round(100*a/b):0;
+
+function register(name){
+  name=name.trim().slice(0,24);
+  if(!name){S.msg="Écris d'abord un prénom.";return}
+  if(S.profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())){S.msg=name+" est déjà inscrit(e).";return}
+  const p={id:S.next++,name,games:0,total:0,best:0};
+  S.profiles.push(p);S.draft="";S.msg="";
+  if(S.sel.length<MAX)S.sel.push(p.id);
+}
+function draw(){
+  let p=pool().filter(x=>!S.used.includes(x.id));
+  if(!p.length){const ids=pool().map(x=>x.id);S.used=S.used.filter(i=>!ids.includes(i));p=pool()}
+  const t=shuffle(S.themes.filter(t=>p.some(x=>x.t===t)))[0];
+  const x=shuffle(p.filter(q=>q.t===t))[0];
+  S.used.push(x.id);S.cur=x.id;S.shown=false;
+}
+function start(){
+  S.players=S.sel.map(id=>S.profiles.find(p=>p.id===id)).filter(Boolean)
+    .map(p=>({id:p.id,name:p.name,score:0,asked:0,good:0,max:0,bonus:0}));
+  if(!S.players.length){S.screen="setup";save();render();return}
+  S.turn=0;S.total=S.per*S.players.length;S.screen="play";draw();save();render();
+}
+function finish(){
+  S.screen="end";
+  S.players.forEach(p=>{
+    const f=S.profiles.find(x=>x.id===p.id);if(!f)return;
+    p.record=f.games>0&&p.score>f.best;
+    f.games++;f.total+=p.score;f.best=Math.max(f.best,p.score);
+  });
+}
+function answer(winner){
+  const pts=Q.find(q=>q.id===S.cur).l+1, who=S.turn%S.players.length, me=S.players[who];
+  me.asked++;me.max+=pts;
+  if(winner===who)me.good++;
+  else if(winner>=0)S.players[winner].bonus++;
+  if(winner>=0)S.players[winner].score+=pts;
+  S.turn++;
+  if(S.turn>=S.total)finish();else draw();
+  save();render();
+}
+function timer(){
+  stop();left=S.secs;
+  const el=()=>document.getElementById("time");
+  el().textContent=left+" s";
+  tick=setInterval(()=>{left--;if(!el()){stop();return}el().textContent=left>0?left+" s":"Temps écoulé !";if(left<=0)stop()},1000);
+}
+const chips=(items,isOn,act)=>`<div class="chips">${items.map(([v,label])=>`<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${isOn(v)}">${label}</button>`).join("")}</div>`;
+
+function render(){
+  stop();
+  if(S.screen==="setup"){
+    const n=S.sel.length;
+    app.innerHTML=`<h1>Le Grand Oral</h1><p class="sub">Culture générale à voix haute, seul ou à plusieurs.</p>
+    <div class="card"><h2>Inscription</h2>
+      <form id="reg" class="row"><input type="text" id="name" maxlength="24" autocomplete="off" aria-label="Prénom ou nom d'équipe" placeholder="Prénom ou nom d'équipe" value="${esc(S.draft)}" style="flex:1 1 180px;width:auto"><button class="main" style="flex:0 0 auto">S'inscrire</button></form>
+      <p class="tag" role="status" style="margin:8px 0">${esc(S.msg)}</p>
+      ${S.profiles.length?`<h2>Qui joue ?</h2>${S.profiles.map(p=>`<div class="player"><button type="button" class="pick" data-act="pick" data-v="${p.id}" aria-pressed="${S.sel.includes(p.id)}">${S.sel.includes(p.id)?"✓ ":""}${esc(p.name)}<span class="tag">${p.games?`${pl(p.games,"partie")} · record ${p.best} · total ${p.total}`:"Aucune partie"}</span></button><button type="button" data-act="del" data-v="${p.id}" aria-label="Supprimer ${esc(p.name)}">${S.del===p.id?"Confirmer ?":"✕"}</button></div>`).join("")}`:""}
+      <p class="tag" style="margin:10px 0 0">${n===0?"Inscris au moins un joueur pour commencer.":n===1?"Mode solo : lis la question, réponds à voix haute, puis vérifie.":`Partie à ${n} : chacun son tour. Si le joueur se trompe, les autres peuvent tenter avant qu'on affiche la réponse.`}</p></div>
+    <div class="card"><h2>Thèmes</h2>${chips(THEMES.map((n,i)=>[i,n]),v=>S.themes.includes(v),"theme")}</div>
+    <div class="card"><h2>Difficulté</h2>${chips([[-1,"Mélangée"],[0,"Facile"],[1,"Moyen"],[2,"Difficile"]],v=>v===S.level,"level")}</div>
+    <div class="card"><h2>Questions par joueur</h2>${chips([5,10,15].map(n=>[n,n]),v=>v===S.per,"per")}
+      <h2 style="margin-top:14px">Chrono</h2>${chips([[0,"Sans"],[15,"15 s"],[30,"30 s"],[60,"60 s"]],v=>v===S.secs,"secs")}</div>
+    <button class="main wide" data-act="start" ${S.themes.length&&n?"":"disabled"}>${n===1?"Jouer en solo":"Commencer la partie"}</button>`;
+    return;
+  }
+  const solo=S.players.length===1;
+  if(S.screen==="end"){
+    const rank=[...S.players].sort((a,b)=>b.score-a.score);
+    const best=rank.filter(p=>p.score===rank[0].score);
+    const title=solo?"Score final":best.length>1?"Égalité !":esc(best[0].name)+" gagne !";
+    app.innerHTML=`<h1>${title}</h1><p class="sub">${solo?esc(rank[0].name):"Scores finaux"}</p>
+    ${rank.map(p=>`<div class="card final">${solo?"":`<div class="tag">${1+rank.filter(o=>o.score>p.score).length}. <b>${esc(p.name)}</b></div>`}
+      <div class="big">${pl(p.score,"point")}</div>
+      <div>${pl(p.good,"bonne")} ${p.good>1?"réponses":"réponse"} sur ${p.asked} (${pct(p.good,p.asked)} %)${solo?` · maximum possible : ${p.max} points`:""}</div>
+      ${p.bonus?`<div class="tag">Dont ${pl(p.bonus,"question")} reprise${p.bonus>1?"s":""} aux autres joueurs</div>`:""}
+      ${p.record?`<div class="ok">Nouveau record personnel !</div>`:""}</div>`).join("")}
+    <div class="row"><button class="main" data-act="start">Rejouer</button><button data-act="home">Joueurs et réglages</button></div>`;
+    return;
+  }
+  const x=Q.find(q=>q.id===S.cur), who=S.turn%S.players.length, pts=x.l+1;
+  let actions;
+  if(!S.shown) actions=`<button class="main wide" data-act="show">Voir la réponse</button>`;
+  else if(solo) actions=`<div class="row"><button class="ok" data-act="win" data-v="0">J'ai trouvé</button><button class="no" data-act="win" data-v="-1">Je me suis trompé(e)</button></div>`;
+  else actions=`<h2>Qui a trouvé en premier ?</h2><div class="row">${S.players.map((p,i)=>`<button class="${i===who?"ok":""}" data-act="win" data-v="${i}">${esc(p.name)}</button>`).join("")}<button class="no" data-act="win" data-v="-1">Personne</button></div>`;
+  app.innerHTML=`<div class="scores">${S.players.map((p,i)=>`<div class="score ${i===who?"on":""}">${esc(p.name)}<b>${p.score}</b></div>`).join("")}</div>
+  <div class="card"><div class="tag">Question ${S.turn+1} sur ${S.total} · ${THEMES[x.t]} · ${LEVELS[x.l]} · ${pl(pts,"point")}</div>
+    ${solo?"":`<p class="tag" style="margin:8px 0 0">Au tour de <b>${esc(S.players[who].name)}</b></p>`}
+    <p class="q">${x.q.replace(/ \?$/,"&nbsp;?")}</p>
+    ${S.secs&&!S.shown?`<div class="row" style="align-items:center;margin-bottom:14px"><span class="timer" id="time">${S.secs} s</span><button data-act="timer">Lancer le chrono</button></div>`:""}
+    ${S.shown?`<div class="a" aria-live="polite"><strong>${x.a}</strong><span class="tag">${x.n}</span></div>`:""}
+    ${actions}</div>
+  <div class="row">${S.shown?"":`<button data-act="skip">Changer de question</button>`}<button data-act="quit">${S.turn?"Terminer et voir le score":"Quitter"}</button></div>`;
+}
+
+app.addEventListener("input",e=>{if(e.target.id==="name"){S.draft=e.target.value;save()}});
+app.addEventListener("submit",e=>{
+  e.preventDefault();register(document.getElementById("name").value);
+  save();render();document.getElementById("name").focus();
+});
+app.addEventListener("click",e=>{
+  const b=e.target.closest("button[data-act]");if(!b)return;
+  const act=b.dataset.act,v=Number(b.dataset.v);
+  const asked=S.del;S.del=0;S.msg="";
+  if(act==="start")return start();
+  if(act==="win")return answer(v);
+  if(act==="timer")return timer();
+  if(act==="pick"){
+    if(S.sel.includes(v))S.sel=S.sel.filter(i=>i!==v);
+    else if(S.sel.length<MAX)S.sel.push(v);
+    else S.msg=MAX+" joueurs au maximum par partie.";
+  }
+  if(act==="del"){
+    if(asked===v){S.profiles=S.profiles.filter(p=>p.id!==v);S.sel=S.sel.filter(i=>i!==v)}
+    else S.del=v;
+  }
+  if(act==="level")S.level=v;
+  if(act==="per")S.per=v;
+  if(act==="secs")S.secs=v;
+  if(act==="theme")S.themes=S.themes.includes(v)?S.themes.filter(t=>t!==v):[...S.themes,v];
+  if(act==="show")S.shown=true;
+  if(act==="skip")draw();
+  if(act==="quit"){if(S.turn)finish();else S.screen="setup"}
+  if(act==="home")S.screen="setup";
+  save();render();
+});
+
+function boot(data){
+  let d=data&&data.screen?data:null;
+  if(!d){try{d=JSON.parse(localStorage.getItem(KEY))}catch(e){}}
+  if(d){
+    S=Object.assign(fresh(),d);
+    if(d.names&&!d.profiles){ /* ancienne version : les prénoms deviennent des inscrits */
+      d.names.forEach(n=>{if(n.trim())register(n)});
+      S.screen="setup";S.msg="";delete S.names;delete S.count;delete S.players;
+    }
+  }
+  if(S.screen==="play"&&!Q.some(q=>q.id===S.cur))S.screen="setup";
+  render();
+}
+window.claude?.hot?.snapshot?.(()=>S);
+window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data);
+</script>
+</body>
+</html>
