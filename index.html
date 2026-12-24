@@ -37,12 +37,15 @@ input[type=text]{width:100%;background:var(--bg);border:1px solid var(--line);bo
 .q{font-family:Georgia,serif;font-size:1.45rem;line-height:1.3;margin:12px 0}
 .bar{height:10px;border-radius:9px;background:var(--line);overflow:hidden}
 .bar i{display:block;height:100%;width:100%;background:var(--acc);transform-origin:left}
-.choices{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
-.choices button{min-height:92px;color:#fff;border:3px solid transparent;font-weight:600;padding:10px;overflow-wrap:anywhere;line-height:1.25}
-.choices b{display:block;font-size:.85rem;opacity:.85}
-.c0{background:#4b3fbf}.c1{background:#0f6b64}.c2{background:#a3430f}.c3{background:#96235c}
-.choices .dim{opacity:.32}.choices .mine{border-color:var(--ink)}
-.res{font-size:1.5rem;font-weight:700;margin:0}
+.c0{background:#0f6b64}.c1{background:#a3430f}.c2{background:#96235c}
+.diff{display:inline-block;border-radius:99px;padding:3px 12px;font-weight:600;font-size:.9rem;color:#fff}
+#fa{display:flex;gap:10px;margin:14px 0;flex-wrap:wrap}#fa input{flex:1 1 200px;margin:0;font-size:1.15rem}#fa button{flex:0 0 auto}
+.good{font-family:Georgia,serif;font-size:1.6rem;font-weight:700;margin:4px 0 8px}
+.ans{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.ans:last-child{border:0}.ans div{flex:1;min-width:0;overflow-wrap:anywhere}
+.ans .y{color:var(--ok);font-weight:700}.ans .n{color:var(--no);font-weight:700}
+.ans button{padding:6px 10px;font-size:.9rem}
+.res{font-size:1.5rem;font-weight:700;margin:0 0 8px}
 .res.y{color:var(--ok)}.res.n{color:var(--no)}
 ol.rank{list-style:none;padding:0;margin:0}
 ol.rank li{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
@@ -59,10 +62,15 @@ a{color:inherit}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="questions.js"></script>
+<script src="correction.js"></script>
 <script>
 /* Le téléphone (ou l'ordinateur) qui crée la partie sert de serveur : il garde l'état G
    et envoie à chaque joueur sa propre vue V. La bonne réponse ne part qu'à la fin du temps. */
-const app=document.getElementById("app"), PREFIX="grand-oral-fr-", MAXP=40;
+const app=document.getElementById("app"), PREFIX="grand-oral-fr2-", MAXP=40;
+/* points = BASE x difficulté (1, 2 ou 3) x rapidité (de 2 tout de suite à 1 à la fin du temps) */
+const BASE=500, SECS=[20,30,45,60];
+const speed=ms=>Math.round(10*(2-ms/(G.cfg.secs*1000)))/10;
+const fr=n=>String(n).replace(".",",");
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const store={get(k,s=localStorage){try{return JSON.parse(s.getItem(k))}catch(e){return null}},set(k,v,s=localStorage){try{s.setItem(k,JSON.stringify(v))}catch(e){}},del(k,s=localStorage){try{s.removeItem(k)}catch(e){}}};
@@ -70,17 +78,18 @@ const rid=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toStrin
 /* sessionStorage : deux onglets du même appareil sont deux joueurs */
 let myKey=store.get("go-key",sessionStorage);if(!myKey){myKey=rid();store.set("go-key",myKey,sessionStorage)}
 let myName=store.get("go-name")||"";
-let mode="home", V=null, G=null, peer=null, conn=null, msg="", net="", endAt=0, lastKey="", lastPong=0, joined=false, leaving=false;
+let mode="home", V=null, G=null, peer=null, conn=null, msg="", net="", endAt=0, lastKey="", lastPong=0, joined=false, leaving=false, draft="", draftQ=-1;
 const conns=new Map();
-let cfg=Object.assign({themes:[0,1,2,3,4,5],level:-1,count:10,secs:20,play:true},store.get("go-cfg")||{});
+let cfg=Object.assign({themes:[0,1,2,3,4,5],level:-1,count:10,secs:30,play:true},store.get("go-cfg")||{});
+if(!SECS.includes(cfg.secs))cfg.secs=30;
 
 /* ---------- hôte ---------- */
 function newGame(){
-  G={code:String(Math.floor(100000+Math.random()*900000)),cfg:{...cfg},players:[],phase:"lobby",qi:-1,qs:[],used:[]};
+  G={v:2,code:String(Math.floor(100000+Math.random()*900000)),cfg:{...cfg},players:[],phase:"lobby",qi:-1,qs:[],used:[]};
   if(cfg.play)G.players.push(mk(myKey,myName));
   mode="host";openHost();push();
 }
-const mk=(key,name)=>({key,name:uniq(name),score:0,good:0,on:true,seen:Date.now(),choice:-1,gain:0});
+const mk=(key,name)=>({key,name:uniq(name),score:0,good:0,on:true,seen:Date.now(),ans:null,ms:0,ok:false,gain:0});
 function uniq(name){
   const base=String(name).replace(/\s+/g," ").trim().slice(0,16)||"Joueur";let n=base,i=2;
   while(G.players.some(p=>p.name.toLowerCase()===n.toLowerCase()))n=base+" "+i++;
@@ -126,17 +135,18 @@ function onHostMsg(c,m){
   const p=c.key&&conns.get(c.key)===c&&G.players.find(p=>p.key===c.key);if(!p)return;
   p.seen=Date.now();
   if(m.t==="ping"){c.send({t:"pong"});if(!p.on){p.on=true;push()}}
-  if(m.t==="ans")choose(p,m.i,m.c);
+  if(m.t==="ans")submit(p,m.i,m.a);
 }
-function choose(p,i,c){
-  if(G.phase!=="question"||i!==G.qi||p.choice>=0||![0,1,2,3].includes(c)||Date.now()>G.end+800)return;
-  p.choice=c;p.ms=Math.min(Date.now()-G.t0,G.cfg.secs*1000);
+const GRACE=1500; /* laisse arriver les réponses envoyées à la dernière seconde */
+function submit(p,i,a){
+  if(G.phase!=="question"||i!==G.qi||p.ans!==null||typeof a!=="string"||!a.trim()||Date.now()>G.end+GRACE)return;
+  p.ans=a.trim().slice(0,60);p.ms=Math.min(Date.now()-G.t0,G.cfg.secs*1000);
   if(!allIn())push();
 }
 function allIn(){
   if(G.phase!=="question")return false;
   const a=G.players.filter(p=>p.on);
-  if(a.length&&a.every(p=>p.choice>=0)){reveal();return true}
+  if(a.length&&a.every(p=>p.ans!==null)){reveal();return true}
   return false;
 }
 function startGame(){
@@ -144,33 +154,42 @@ function startGame(){
   let pool=all.filter(x=>!G.used.includes(x.id));
   if(pool.length<Math.min(G.cfg.count,all.length)){G.used=[];pool=all}
   G.qs=shuffle([...pool]).slice(0,G.cfg.count).map(x=>x.id);G.used.push(...G.qs);
-  G.players.forEach(p=>{p.score=0;p.good=0;p.choice=-1;p.gain=0});
+  G.players.forEach(p=>{p.score=0;p.good=0;p.ans=null;p.ok=false;p.gain=0});
   G.qi=-1;next();
 }
 function next(){
   if(G.qi+1>=G.qs.length){G.phase="end";push();return}
-  G.qi++;const x=Q.find(q=>q.id===G.qs[G.qi]);
-  G.choices=shuffle([x.a,...x.w]);G.right=G.choices.indexOf(x.a);
-  G.players.forEach(p=>{p.choice=-1;p.gain=0});
+  G.qi++;G.players.forEach(p=>{p.ans=null;p.ok=false;p.gain=0});
   G.phase="question";G.t0=Date.now();G.end=G.t0+G.cfg.secs*1000;push();
 }
 function reveal(){
   if(G.phase!=="question")return;
-  G.phase="reveal";
-  G.players.forEach(p=>{
-    if(p.choice===G.right){p.gain=Math.round(1000-500*p.ms/(G.cfg.secs*1000));p.score+=p.gain;p.good++}
-  });
+  G.phase="reveal";const x=Q.find(q=>q.id===G.qs[G.qi]);
+  G.players.forEach(p=>{if(p.ans!==null&&isRight(x,p.ans))grade(p,true)});
   push();
+}
+function grade(p,ok){
+  if(p.ok===ok||p.ans===null)return;
+  const x=Q.find(q=>q.id===G.qs[G.qi]);
+  if(ok){p.gain=Math.round(BASE*(x.l+1)*speed(p.ms));p.score+=p.gain;p.good++}
+  else{p.score-=p.gain;p.gain=0;p.good--}
+  p.ok=ok;
+}
+/* l'organisateur corrige : la même réponse écrite par un autre joueur suit la même décision */
+function regrade(i){
+  const p=G.players[i];if(G.phase!=="reveal"||!p||p.ans===null)return;
+  const ok=!p.ok,k=words(p.ans).join("");
+  G.players.forEach(o=>{if(o===p||(o.ans!==null&&words(o.ans).join("")===k))grade(o,ok)});push();
 }
 function viewFor(key){
   const rank=[...G.players].sort((a,b)=>b.score-a.score), pos=p=>1+rank.filter(o=>o.score>p.score).length;
   const me=G.players.find(p=>p.key===key), x=G.qi>=0?Q.find(q=>q.id===G.qs[G.qi]):null;
   const v={phase:G.phase,code:G.code,n:G.players.length};
-  if(me)v.me={name:me.name,score:me.score,good:me.good,choice:me.choice,gain:me.gain,rank:pos(me)};
+  if(me)v.me={name:me.name,score:me.score,good:me.good,ans:me.ans,ok:me.ok,gain:me.gain,sp:speed(me.ms),rank:pos(me)};
   if(G.phase==="lobby")v.names=G.players.map(p=>({name:p.name,on:p.on}));
-  if(G.phase==="question"||G.phase==="reveal")Object.assign(v,{qi:G.qi,total:G.qs.length,q:x.q,tl:THEMES[x.t]+" · "+LEVELS[x.l],choices:G.choices,secs:G.cfg.secs,answered:G.players.filter(p=>p.choice>=0).length,active:G.players.filter(p=>p.on||p.choice>=0).length});
+  if(G.phase==="question"||G.phase==="reveal")Object.assign(v,{qi:G.qi,total:G.qs.length,q:x.q,theme:THEMES[x.t],l:x.l,secs:G.cfg.secs,answered:G.players.filter(p=>p.ans!==null).length,active:G.players.filter(p=>p.on||p.ans!==null).length});
   if(G.phase==="question")v.left=Math.max(0,G.end-Date.now());
-  if(G.phase==="reveal")Object.assign(v,{right:G.right,note:x.n,counts:[0,1,2,3].map(i=>G.players.filter(p=>p.choice===i).length)});
+  if(G.phase==="reveal")Object.assign(v,{right:x.a,note:x.n,answers:G.players.map((p,i)=>({i,name:p.name,ans:p.ans,ok:p.ok,gain:p.gain})).filter(p=>p.ans!==null).sort((a,b)=>b.gain-a.gain)});
   if(G.phase==="reveal"||G.phase==="end")v.top=(G.phase==="end"?rank:rank.slice(0,5)).map(p=>({name:p.name,score:p.score,good:p.good,pos:pos(p),me:p===me}));
   if(G.phase==="end")v.total=G.qs.length;
   return v;
@@ -237,9 +256,14 @@ setInterval(()=>{
   const left=Math.max(0,endAt-Date.now()), b=document.querySelector(".bar i"), s=document.getElementById("sec");
   if(b)b.style.transform=`scaleX(${left/(V.secs*1000)})`;
   if(s)s.textContent=Math.ceil(left/1000)+" s";
-  if(!left)document.querySelectorAll(".choices button").forEach(x=>x.disabled=true);
-  if(mode==="host"&&G.phase==="question"&&Date.now()>G.end+800)reveal();
+  if(!left&&V.me&&V.me.ans===null&&draftQ===V.qi&&draft.trim())sendAnswer(); /* temps écoulé : on envoie ce qui est écrit */
+  if(mode==="host"&&G.phase==="question"&&Date.now()>G.end+GRACE)reveal();
 },150);
+function sendAnswer(){
+  const a=draft.trim();if(!a||!V||V.phase!=="question")return;
+  if(mode==="host"){const p=G.players.find(p=>p.key===myKey);if(p)submit(p,G.qi,a)}
+  else if(conn&&conn.open)conn.send({t:"ans",i:V.qi,a});
+}
 let lock=null;
 async function awake(){try{if(mode!=="home"&&document.visibilityState==="visible"&&navigator.wakeLock&&(!lock||lock.released))lock=await navigator.wakeLock.request("screen")}catch(e){}}
 document.addEventListener("visibilitychange",()=>{
@@ -249,9 +273,9 @@ document.addEventListener("visibilitychange",()=>{
 
 /* ---------- affichage ---------- */
 function setView(v){
-  V=v;if(v.phase==="question")endAt=Date.now()+v.left;
-  /* pendant une question, on ne redessine pas les boutons quand un autre joueur répond */
-  const k=[v.phase,v.qi,v.me&&v.me.choice,net].join("|");
+  V=v;if(v.phase==="question"){endAt=Date.now()+v.left;if(draftQ!==v.qi||(v.me&&v.me.ans===null&&lastKey.startsWith("lobby"))){draftQ=v.qi;draft=""}}
+  /* pendant une question, on ne redessine pas le champ quand un autre joueur répond */
+  const k=[v.phase,v.qi,v.me&&v.me.ans,net].join("|");
   if(v.phase==="question"&&k===lastKey){const e=document.getElementById("cnt");if(e)e.textContent=v.answered+" / "+v.active;return}
   lastKey=k;render();
 }
@@ -265,7 +289,7 @@ function render(){
   awake();
   if(mode==="home"){
     const h=(location.hash.match(/^#(\d{6})$/)||[])[1]||"";
-    app.innerHTML=`<h1>Le Grand Oral</h1><p class="sub">Le quiz de culture générale où chacun répond sur son téléphone.</p>
+    app.innerHTML=`<h1>Le Grand Oral</h1><p class="sub">Le quiz de culture générale où chacun écrit sa réponse sur son téléphone.</p>
     ${msg?`<p class="warn" role="alert">${esc(msg)}</p>`:""}
     <form id="fj" class="card"><h2>Rejoindre une partie</h2>
       <input type="text" id="code" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="Code de la partie" placeholder="000000" value="${h}">
@@ -283,7 +307,8 @@ function render(){
     <div class="card"><h2>Thèmes</h2>${chips(THEMES.map((n,i)=>[i,n]),v=>cfg.themes.includes(v),"theme")}
       <h2>Difficulté</h2>${chips([[-1,"Mélangée"],[0,"Facile"],[1,"Moyen"],[2,"Difficile"]],v=>v===cfg.level,"level")}
       <h2>Nombre de questions</h2>${chips([5,10,15,20].map(n=>[n,n]),v=>v===cfg.count,"count")}
-      <h2>Temps par question</h2>${chips([10,20,30].map(n=>[n,n+" s"]),v=>v===cfg.secs,"secs")}</div>
+      <h2>Temps par question</h2>${chips(SECS.map(n=>[n,n+" s"]),v=>v===cfg.secs,"secs")}
+      <p class="tag" style="margin:0">Points : ${BASE} × difficulté (1, 2 ou 3) × rapidité (de 2 à 1).</p></div>
     <button class="main wide" data-act="create" ${cfg.themes.length?"":"disabled"}>Créer la partie</button><button class="wide" data-act="quit">Retour</button>`;
     return;
   }
@@ -299,16 +324,19 @@ function render(){
     return;
   }
   if(V.phase==="question"||V.phase==="reveal"){
-    const rev=V.phase==="reveal", me=V.me, ch=me?me.choice:-1;
-    const btns=V.choices.map((c,i)=>`<button class="c${i} ${rev?(i===V.right?"":"dim"):(ch>=0&&ch!==i?"dim":"")} ${ch===i?"mine":""}" data-act="pick" data-v="${i}" ${rev||!me||ch>=0?"disabled":""}><b>${"ABCD"[i]}${rev&&i===V.right?" ✓":""}${rev?" · "+V.counts[i]:""}</b>${esc(c)}</button>`).join("");
+    const rev=V.phase==="reveal", me=V.me, sent=!!me&&me.ans!==null;
+    const focus=!rev&&me&&!sent;
     app.innerHTML=`${warn}<div class="row" style="justify-content:space-between"><span class="tag">Question ${V.qi+1} / ${V.total}</span><span class="tag">${me?esc(me.name)+" · "+me.score+" pts":""}</span></div>
     ${rev?"":`<div class="bar"><i></i></div><div class="row tag" style="justify-content:space-between"><span id="sec"></span><span>Réponses : <span id="cnt">${V.answered} / ${V.active}</span></span></div>`}
-    <div class="tag">${esc(V.tl)}</div><p class="q">${esc(V.q).replace(/ \?$/,"&nbsp;?")}</p>
-    ${rev&&me?`<p class="res ${me.gain?"y":"n"}" role="status">${me.gain?"Bravo ! +"+me.gain+" points":ch<0?"Trop tard !":"Raté !"}</p>`:""}
-    <div class="choices">${btns}</div>
-    ${!rev&&ch>=0?`<p role="status">Réponse enregistrée. On attend les autres…</p>`:""}
-    ${rev?`${V.note?`<p>${esc(V.note)}</p>`:""}<div class="card"><h2>Classement</h2>${ranking(V.top)}${me&&!V.top.some(p=>p.me)?`<p class="tag" style="margin:8px 0 0">Tu es ${me.rank}e avec ${me.score} points</p>`:""}</div>`:""}
+    <div class="tag" style="margin-top:6px">${esc(V.theme)} <span class="diff c${V.l}">${LEVELS[V.l]} · points ×${V.l+1}</span></div><p class="q">${esc(V.q).replace(/ \?$/,"&nbsp;?")}</p>
+    ${focus?`<form id="fa"><input type="text" id="ans" maxlength="60" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-label="Ta réponse" placeholder="Ta réponse" value="${esc(draft)}"><button class="main">Valider</button></form>`:""}
+    ${!rev&&sent?`<p role="status">Ta réponse : <b>${esc(me.ans)}</b><br>On attend les autres…</p>`:""}
+    ${rev?`<p class="tag" style="margin:0">Réponse</p><p class="good">${esc(V.right)}</p>${V.note?`<p>${esc(V.note)}</p>`:""}
+    ${me?`<p class="res ${me.ok?"y":"n"}" role="status">${me.ok?"Bravo ! +"+me.gain+" points":sent?"Raté !":"Pas de réponse"}</p>${me.ok?`<p class="tag" style="margin:0 0 12px">${BASE} × ${V.l+1} (${LEVELS[V.l].toLowerCase()}) × ${fr(me.sp)} (rapidité)</p>`:""}`:""}
+    <div class="card"><h2>Réponses des joueurs</h2>${V.answers.map(p=>`<div class="ans"><div>${esc(p.name)} : <span class="${p.ok?"y":"n"}">${p.ok?"✓":"✗"} ${esc(p.ans)}</span></div>${host?`<button data-act="fix" data-v="${p.i}">${p.ok?"Refuser":"Accepter"}</button>`:p.ok?`<b>+${p.gain}</b>`:""}</div>`).join("")||`<p class="tag" style="margin:0">Personne n'a répondu.</p>`}
+    ${host&&V.answers.length?`<p class="tag" style="margin:8px 0 0">La correction s'est trompée ? Change-la ici, les points suivent.</p>`:""}</div><div class="card"><h2>Classement</h2>${ranking(V.top)}${me&&!V.top.some(p=>p.me)?`<p class="tag" style="margin:8px 0 0">Tu es ${me.rank}e avec ${me.score} points</p>`:""}</div>`:""}
     ${host?(rev?`<button class="main wide" data-act="next">${V.qi+1<V.total?"Question suivante":"Voir le score final"}</button>`:`<button class="wide" data-act="reveal">Afficher la réponse maintenant</button>`):rev?`<p class="tag">L'organisateur passe à la suite.</p>`:""}`;
+    if(focus){const i=document.getElementById("ans");i.focus({preventScroll:true});i.setSelectionRange(i.value.length,i.value.length)}
     return;
   }
   const win=V.top.filter(p=>p.pos===1), me=V.me;
@@ -318,9 +346,10 @@ function render(){
   ${host?`<button class="main wide" data-act="again">Rejouer avec les mêmes joueurs</button>`:`<p class="tag">Reste ici si l'organisateur relance une partie.</p>`}<button class="wide" data-act="quit">Quitter</button>`;
 }
 
-app.addEventListener("input",e=>{if(e.target.id==="name"){myName=e.target.value.slice(0,16);store.set("go-name",myName)}if(e.target.id==="code")e.target.value=e.target.value.replace(/\D/g,"")});
+app.addEventListener("input",e=>{if(e.target.id==="ans")draft=e.target.value;if(e.target.id==="name"){myName=e.target.value.slice(0,16);store.set("go-name",myName)}if(e.target.id==="code")e.target.value=e.target.value.replace(/\D/g,"")});
 app.addEventListener("submit",e=>{
-  e.preventDefault();const code=document.getElementById("code").value;
+  e.preventDefault();if(e.target.id==="fa")return sendAnswer();
+  const code=document.getElementById("code").value;
   msg=!/^\d{6}$/.test(code)?"Le code comporte 6 chiffres.":!myName.trim()?"Écris ton prénom.":"";
   if(msg){render();document.getElementById("code").value=code;return}
   join(code);
@@ -343,12 +372,8 @@ app.addEventListener("click",async e=>{
     if(act==="create"){if(cfg.play&&!myName.trim())msg="Écris ton prénom.";else{msg="";return newGame()}}
     return render();
   }
-  if(act==="pick"){
-    if(mode==="host"){const p=G.players.find(p=>p.key===myKey);if(p)choose(p,G.qi,v)}
-    else if(conn&&conn.open)conn.send({t:"ans",i:V.qi,c:v});
-    return;
-  }
   if(mode!=="host")return;
+  if(act==="fix")return regrade(v);
   if(act==="share"){
     const out=()=>document.getElementById("shared");
     try{if(navigator.share)await navigator.share({title:"Le Grand Oral",text:"Rejoins ma partie, code "+G.code,url:link()});else{await navigator.clipboard.writeText(link());out().textContent="Lien copié."}}
@@ -368,7 +393,7 @@ addEventListener("beforeunload",e=>{if(mode==="host"&&G.players.length>1)e.preve
 (function(){
   if(typeof Peer==="undefined"){msg="Le module de connexion n'a pas pu se charger. Vérifie ta connexion internet et recharge la page.";return render()}
   const h=store.get("go-host",sessionStorage), j=store.get("go-join",sessionStorage);
-  if(h&&h.G&&Date.now()-h.at<30*60000){
+  if(h&&h.G&&h.G.v===2&&Date.now()-h.at<30*60000){
     G=h.G;G.resumed=true;mode="host";G.players.forEach(p=>{if(p.key!==myKey)p.on=false});
     openHost();push();
   }else if(j&&j.name&&(!location.hash||location.hash==="#"+j.code)){myName=j.name;join(j.code)}
